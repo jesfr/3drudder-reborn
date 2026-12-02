@@ -151,6 +151,9 @@ STRINGS = {
         "fb_header":     "=== Feedback 3dRudder Reborn ===",
         "fb_from":       "De",
         "fb_fw":         "Version firmware",
+        "axis_filter":        "FILTRES AXES",
+        "error_title":        "Erreur",
+        "error_activate":     "Erreur d'activation",
         "vigem_msg":          "ViGEmBus requis — voir console",
         "vigem_link":         "\n[Manette] Installer ViGEmBus : https://github.com/ViGEm/ViGEmBus/releases",
         "soon":               "Bientôt disponible",
@@ -245,6 +248,9 @@ STRINGS = {
         "fb_header":     "=== 3dRudder Reborn Feedback ===",
         "fb_from":       "From",
         "fb_fw":         "Firmware version",
+        "axis_filter":        "AXIS FILTER",
+        "error_title":        "Error",
+        "error_activate":     "Activation error",
         "vigem_msg":          "ViGEmBus required — see console",
         "vigem_link":         "\n[Gamepad] Install ViGEmBus: https://github.com/ViGEm/ViGEmBus/releases",
         "soon":               "Coming soon",
@@ -382,9 +388,10 @@ class Bridge(threading.Thread):
         self.get_output = get_output
         self.running    = False
         self._stop_evt  = threading.Event()
-        self.axes_live  = [0.0, 0.0, 0.0]
-        self.foot_on    = False
-        self._offsets   = [0.0, 0.0, 0.0]  # calibration
+        self.axes_live    = [0.0, 0.0, 0.0]
+        self.foot_on      = False
+        self._offsets     = [0.0, 0.0, 0.0]
+        self.axes_enabled = [True, True, True]  # [roll, pitch, yaw]
 
     def calibrate(self):
         if self.joy is None: return
@@ -426,7 +433,12 @@ class Bridge(threading.Thread):
                     if self.running:
                         out = self.get_output()
                         if out:
-                            try: out.update(roll, pitch, yaw, speed, dt)
+                            en = self.axes_enabled
+                            try: out.update(
+                                roll  if en[0] else 0.0,
+                                pitch if en[1] else 0.0,
+                                yaw   if en[2] else 0.0,
+                                speed, dt)
                             except Exception: pass
                 except Exception:
                     pass
@@ -451,11 +463,25 @@ class App(ctk.CTk):
         self._exp      = ctk.DoubleVar(value=s.get("exp",      1.8))
         self._key_map  = {**KEY_MAP_DEFAULT, **s.get("key_map", {})}
 
-        # Sauvegarde automatique à chaque changement de slider
+        ax_saved = s.get("axes_enabled", {"roll": True, "pitch": True, "yaw": True})
+        self._axis_en = {
+            "roll":  ctk.BooleanVar(value=ax_saved.get("roll",  True)),
+            "pitch": ctk.BooleanVar(value=ax_saved.get("pitch", True)),
+            "yaw":   ctk.BooleanVar(value=ax_saved.get("yaw",   True)),
+        }
+
+        # Sauvegarde automatique à chaque changement de slider ou case à cocher
         for var in (self._speed, self._deadzone, self._exp):
             var.trace_add("write", lambda *_: self._save())
+        for var in self._axis_en.values():
+            var.trace_add("write", lambda *_: self._sync_axes_enabled())
 
         self.bridge = Bridge(joy, self._get_params, lambda: self._output)
+        self.bridge.axes_enabled = [
+            self._axis_en["roll"].get(),
+            self._axis_en["pitch"].get(),
+            self._axis_en["yaw"].get(),
+        ]
         self.bridge.start()
 
         self.title("3dRudder Reborn")
@@ -474,6 +500,7 @@ class App(ctk.CTk):
                 pass
 
         self._build_ui()
+        self._sync_axes_enabled()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._poll()
 
@@ -595,25 +622,37 @@ class App(ctk.CTk):
         self._kb_panel = self._build_kb_panel()
 
         # ── Axes live ─────────────────────────────────────────────────────────
+        axes_header = ctk.CTkFrame(self, fg_color="transparent")
+        axes_header.pack(fill="x", padx=20, pady=(12, 4))
         self._widgets["axes_lbl"] = ctk.CTkLabel(
-            self, text=self.t("axes"),
+            axes_header, text=self.t("axes"),
             font=ctk.CTkFont(size=11), text_color="#555")
-        self._widgets["axes_lbl"].pack(anchor="w", padx=20, pady=(12, 4))
+        self._widgets["axes_lbl"].pack(side="left")
+        self._widgets["axis_filter_lbl"] = ctk.CTkLabel(
+            axes_header, text=self.t("axis_filter"),
+            font=ctk.CTkFont(size=11), text_color="#555")
+        self._widgets["axis_filter_lbl"].pack(side="right")
 
         viz = ctk.CTkFrame(self, fg_color="#1a1a1a", corner_radius=12)
         viz.pack(fill="x", padx=20)
         self.axis_bars = {}
+        self._axis_checks = {}
         for key in ("roll", "pitch", "yaw"):
             row = ctk.CTkFrame(viz, fg_color="transparent")
             row.pack(fill="x", padx=16, pady=7)
             lbl = ctk.CTkLabel(row, text=self.t(key), width=100,
                                font=ctk.CTkFont(size=12), anchor="w")
             lbl.pack(side="left")
+            chk = ctk.CTkCheckBox(row, text="", width=20,
+                                  variable=self._axis_en[key],
+                                  checkbox_width=18, checkbox_height=18)
+            chk.pack(side="right", padx=(8, 0))
             bar = ctk.CTkProgressBar(row, height=14, corner_radius=6,
                                      progress_color="#1f6aa5")
             bar.set(0.5)
             bar.pack(side="left", fill="x", expand=True)
             self.axis_bars[key] = (lbl, bar)
+            self._axis_checks[key] = chk
 
         # ── Footer : firmware (gauche) | feedback + don (droite) ─────────────
         ctk.CTkFrame(self, height=1, fg_color="#2a2a2a").pack(
@@ -707,7 +746,7 @@ class App(ctk.CTk):
 
         self._widgets["subtitle_lbl"].configure(text=self.t("subtitle"))
         self._widgets["status_lbl"].configure(
-            text=self.t("connected") if self.joy.get_init() else self.t("disconnected"))
+            text=self.t("connected") if self._connected else self.t("disconnected"))
         self._widgets["mode_lbl"].configure(text=self.t("mode"))
         self._widgets["mode_seg"].configure(
             values=[self.t("mouse"), self.t("keyboard"), self.t("gamepad")])
@@ -715,6 +754,7 @@ class App(ctk.CTk):
         self._widgets["toggle_btn"].configure(text=self.t("activate"))
         self._widgets["settings_lbl"].configure(text=self.t("settings"))
         self._widgets["axes_lbl"].configure(text=self.t("axes"))
+        self._widgets["axis_filter_lbl"].configure(text=self.t("axis_filter"))
         self._widgets["fw_btn"].configure(text=self.t("firmware"))
         self._widgets["feedback_btn"].configure(text=self.t("feedback"))
         self._widgets["donate_btn"].configure(text=self.t("donate"))
@@ -759,6 +799,16 @@ class App(ctk.CTk):
         self.after(2000, lambda: self._widgets["calib_btn"].configure(
             text=self.t("calibrate"), fg_color="#2a2a2a"))
 
+    def _sync_axes_enabled(self):
+        self.bridge.axes_enabled = [
+            self._axis_en["roll"].get(),
+            self._axis_en["pitch"].get(),
+            self._axis_en["yaw"].get(),
+        ]
+        for key, (_, bar) in self.axis_bars.items():
+            bar.configure(progress_color="#1f6aa5" if self._axis_en[key].get() else "#444444")
+        self._save()
+
     def _save(self):
         save_settings({
             "lang":     self._lang,
@@ -766,6 +816,7 @@ class App(ctk.CTk):
             "deadzone": self._deadzone.get(),
             "exp":      self._exp.get(),
             "key_map":  dict(self._key_map),
+            "axes_enabled": {k: v.get() for k, v in self._axis_en.items()},
         })
 
     def _save_kb_mapping(self):
@@ -796,11 +847,11 @@ class App(ctk.CTk):
 
     def _show_error(self, msg):
         win = ctk.CTkToplevel(self)
-        win.title("Erreur")
+        win.title(self.t("error_title"))
         win.geometry("420x160")
         win.resizable(False, False)
         win.grab_set()
-        ctk.CTkLabel(win, text="Erreur d'activation",
+        ctk.CTkLabel(win, text=self.t("error_activate"),
                      font=ctk.CTkFont(size=15, weight="bold")).pack(pady=(20, 6))
         ctk.CTkLabel(win, text=msg, font=ctk.CTkFont(size=11),
                      text_color="#e74c3c", wraplength=380).pack(padx=20)
