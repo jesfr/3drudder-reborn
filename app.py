@@ -624,6 +624,7 @@ class App(ctk.CTk):
         # ── Axes live ─────────────────────────────────────────────────────────
         axes_header = ctk.CTkFrame(self, fg_color="transparent")
         axes_header.pack(fill="x", padx=20, pady=(12, 4))
+        self._widgets["axes_header"] = axes_header
         self._widgets["axes_lbl"] = ctk.CTkLabel(
             axes_header, text=self.t("axes"),
             font=ctk.CTkFont(size=11), text_color="#555")
@@ -782,7 +783,7 @@ class App(ctk.CTk):
 
         if self._mode == "keyboard":
             self._kb_panel.pack(fill="x", padx=20, pady=(0, 0),
-                                before=self._widgets["axes_lbl"])
+                                before=self._widgets["axes_header"])
             self.geometry("500x1000")
         else:
             self._kb_panel.pack_forget()
@@ -842,8 +843,8 @@ class App(ctk.CTk):
         self.bridge.running = True
         self._widgets["toggle_btn"].configure(
             text=self.t("deactivate"), fg_color="#8b0000", hover_color="#6b0000")
-        for _, bar in self.axis_bars.values():
-            bar.configure(progress_color="#2ecc71")
+        for key, (_, bar) in self.axis_bars.items():
+            bar.configure(progress_color="#2ecc71" if self._axis_en[key].get() else "#444444")
 
     def _show_error(self, msg):
         win = ctk.CTkToplevel(self)
@@ -863,8 +864,8 @@ class App(ctk.CTk):
         self._active = False
         self._widgets["toggle_btn"].configure(
             text=self.t("activate"), fg_color="#1f6aa5", hover_color="#1a578a")
-        for _, bar in self.axis_bars.values():
-            bar.configure(progress_color="#1f6aa5")
+        for key, (_, bar) in self.axis_bars.items():
+            bar.configure(progress_color="#1f6aa5" if self._axis_en[key].get() else "#444444")
 
     # ── ViGEmBus install window ───────────────────────────────────────────────
     def _open_vigem_window(self):
