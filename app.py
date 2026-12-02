@@ -453,11 +453,11 @@ class App(ctk.CTk):
         self.joy       = joy
         self._active   = False
         self._connected = joy is not None
-        self._mode     = "mouse"
         self._output   = None
 
         s = load_settings()
         self._lang     = s.get("lang", "FR")
+        self._mode     = s.get("mode", "mouse")
         self._speed    = ctk.DoubleVar(value=s.get("speed",    3000))
         self._deadzone = ctk.DoubleVar(value=s.get("deadzone", 0.08))
         self._exp      = ctk.DoubleVar(value=s.get("exp",      1.8))
@@ -501,6 +501,8 @@ class App(ctk.CTk):
 
         self._build_ui()
         self._sync_axes_enabled()
+        if self._mode != "mouse":
+            self._on_mode(self.t(self._mode))
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._poll()
 
@@ -557,7 +559,7 @@ class App(ctk.CTk):
 
         # Toggle langue
         self._lang_btn = ctk.CTkButton(
-            right, text="EN", width=38, height=24,
+            right, text="FR" if self._lang == "EN" else "EN", width=38, height=24,
             font=ctk.CTkFont(size=11, weight="bold"),
             fg_color="#2a2a2a", hover_color="#3a3a3a",
             command=self._toggle_lang)
@@ -574,7 +576,7 @@ class App(ctk.CTk):
             values=[self.t("mouse"), self.t("keyboard"), self.t("gamepad")],
             command=self._on_mode, height=36,
             font=ctk.CTkFont(size=13, weight="bold"))
-        self._widgets["mode_seg"].set(self.t("mouse"))
+        self._widgets["mode_seg"].set(self.t(self._mode))
         self._widgets["mode_seg"].pack(fill="x", padx=20)
 
         # ── Pied + étalonnage ─────────────────────────────────────────────────
@@ -813,6 +815,7 @@ class App(ctk.CTk):
     def _save(self):
         save_settings({
             "lang":     self._lang,
+            "mode":     self._mode,
             "speed":    self._speed.get(),
             "deadzone": self._deadzone.get(),
             "exp":      self._exp.get(),
@@ -915,7 +918,7 @@ class App(ctk.CTk):
                     win.after(0, lambda: install_btn.configure(
                         text=self.t("vigem_restart"),
                         state="normal",
-                        command=lambda: os.execv(__file__, ["python", __file__])))
+                        command=lambda: os.execv(sys.executable, [sys.executable])))
                 except Exception as e:
                     win.after(0, lambda: status_lbl.configure(
                         text=f"{self.t('vigem_error')}: {e}", text_color="#e74c3c"))
